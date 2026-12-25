@@ -632,6 +632,8 @@ $('#file').addEventListener('change', async e => {
   if (!valid(d)) return toast('Ese archivo no es un backup válido. No cambié nada.');
   ask(`Esto reemplaza TODO lo que hay ahora por el backup (${plural(d.tasks.length, 'tarea')}, ${plural(d.habits.length, 'hábito')}). ¿Seguir?`, 'Reemplazar', () => { S = d; toast('Backup importado.'); });
 });
+// claude.ai intercepta los links #ancla: cambiar de pestaña por código.
+$('nav').addEventListener('click', e => { const a = e.target.closest('a'); if (a) { e.preventDefault(); location.hash = a.hash; } });
 window.addEventListener('hashchange', () => { day = today(); render(); scrollTo(0, 0); });
 // Otra pestaña guardó: tomar sus datos para no pisarlos.
 window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { S = load(); $('#dlg').close(); render(); } });
