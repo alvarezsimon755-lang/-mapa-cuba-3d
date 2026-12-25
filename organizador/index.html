@@ -4,13 +4,18 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Organizador</title>
+<meta name="claude:search" content="Organizador personal en español: tareas del día (máximo 3), tareas en curso, hábitos diarios, calendario con cuenta regresiva, diario con puntajes y análisis de cumplimiento. Se usa en celular y compu, con los datos sincronizados en la cuenta. Planner, to-do, habit tracker, agenda.">
 <style>
 :root{color-scheme:light dark;
   --bg:#eef1f5;--card:#fff;--ink:#18202b;--soft:#5b6675;--line:#d8dee7;--fill:#1b64be;--on-fill:#fff;--tint:#e3eefb;
   --hero:#17345c;--bad:#b3261e;--bad-bg:#fdeceb;--s1:#257de0;--s2:#f47230;--track:#e9edf2}
-@media (prefers-color-scheme:dark){:root{
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){
   --bg:#101113;--card:#191919;--ink:#efefef;--soft:#a5abb3;--line:#34373c;--fill:#6aabf1;--on-fill:#0b1a2c;--tint:#1d2c3f;
   --hero:#1b3c69;--bad:#ff9a93;--bad-bg:#3a1f1d;--s1:#338ced;--s2:#e76624;--track:#2a2c30}}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark;
+  --bg:#101113;--card:#191919;--ink:#efefef;--soft:#a5abb3;--line:#34373c;--fill:#6aabf1;--on-fill:#0b1a2c;--tint:#1d2c3f;
+  --hero:#1b3c69;--bad:#ff9a93;--bad-bg:#3a1f1d;--s1:#338ced;--s2:#e76624;--track:#2a2c30}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;padding-bottom:calc(76px + env(safe-area-inset-bottom))}
 button,input,select,textarea{font:inherit;color:inherit}
@@ -23,7 +28,7 @@ input,select,textarea{width:100%;min-height:44px;border:1px solid var(--line);bo
 textarea{min-height:96px;resize:vertical}
 label{display:block;font-weight:600;margin:12px 0}
 label>*{display:block;margin-top:4px;font-weight:400}
-header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:10px 16px}
+header{position:sticky;top:0;z-index:2;background:var(--bg);border-bottom:1px solid var(--line);padding:calc(10px + env(safe-area-inset-top)) 16px 10px}
 #capture{display:flex;gap:8px;max-width:1040px;margin:auto}
 #capture input{flex:1;min-width:0}
 main{max-width:1040px;margin:auto;padding:16px}
@@ -86,7 +91,8 @@ dialog::backdrop{background:#0008}
 .foot{display:flex;gap:8px;justify-content:flex-end;margin-top:18px;flex-wrap:wrap}
 .foot .del{margin-right:auto}
 #toast{position:fixed;left:50%;bottom:92px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:10px;z-index:9;max-width:90vw}
-#toast:empty,#warn:empty{display:none}
+#toast:empty,#warn:empty,#sync:empty{display:none}
+#sync{position:fixed;right:12px;bottom:calc(66px + env(safe-area-inset-bottom));z-index:4;font-size:.8rem;color:var(--soft);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:2px 8px}
 #warn{background:var(--bad-bg);color:var(--bad);padding:12px 16px;font-weight:600}
 @media (min-width:760px){
   body{padding-bottom:24px}
@@ -98,6 +104,7 @@ dialog::backdrop{background:#0008}
   .ev{display:block;width:auto;height:auto;border-radius:5px!important;font-size:.75rem;font-weight:400;padding:1px 5px;margin-bottom:2px;background:var(--tint);border-left:4px solid var(--s1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .ev.key{background:var(--tint);border-color:var(--s2);font-weight:700}
   #toast{bottom:24px}
+  #sync{bottom:12px}
 }
 </style>
 </head>
@@ -112,6 +119,7 @@ dialog::backdrop{background:#0008}
 <main id="view"></main>
 <dialog id="dlg"></dialog>
 <div id="toast" role="status"></div>
+<div id="sync"></div>
 <input type="file" id="file" accept=".json,application/json" hidden aria-label="Archivo de backup">
 
 <script>
@@ -119,6 +127,7 @@ dialog::backdrop{background:#0008}
 const KEY = 'organizador.v1', AREAS = ['Negocios', 'Entrenamiento', 'Personal'], MAX = 3;
 const SCORES = {felicidad: 'Felicidad', paz: 'Paz', productividad: 'Productividad', energia: 'Energía'};
 const TABS = {hoy: 'Hoy', tareas: 'Tareas', calendario: 'Calendario', habitos: 'Hábitos', diario: 'Diario', analisis: 'Análisis'};
+const FIRST_DAY = '2025-01-01';
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -141,8 +150,8 @@ const fresh = () => ({version: 1, tasks: [], habits: [], log: {}, diary: {}, inb
 // Se usa al cargar y al importar: si algo no cierra, no se toca lo guardado.
 function valid(d) {
   const str = x => typeof x === 'string', obj = x => x && typeof x === 'object' && !Array.isArray(x);
-  const list = (a, f) => Array.isArray(a) && a.every(x => obj(x) && str(x.id) && f(x));
-  const byDay = (o, f) => obj(o) && Object.entries(o).every(([k, v]) => isDate(k) && obj(v) && f(v));
+  const list = (a, f) => Array.isArray(a) && a.every(x => obj(x) && /^[\w-]{1,100}$/.test(x.id) && f(x));
+  const byDay = (o, f) => obj(o) && Object.entries(o).every(([k, v]) => isDate(k) && k >= FIRST_DAY && obj(v) && f(v));
   const opt = x => x === null || isDate(x);
   return obj(d) && d.version === 1
     && list(d.tasks, t => str(t.title) && AREAS.includes(t.area) && opt(t.date) && ['', 'd', 'w'].includes(t.repeat) && (!t.repeat || t.date)
@@ -168,9 +177,104 @@ function load() {
 }
 function warn() { $('#warn').textContent = 'Este navegador no está guardando los cambios. Exportá un backup desde Datos antes de cerrar.'; }
 // Si no se pudo copiar lo ilegible, no se escribe encima.
-function save() { if (locked) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { warn(); } }
+function save() { if (cloud) return push(); if (locked) return; try { localStorage.setItem(KEY, JSON.stringify(S)); } catch { warn(); } }
 
-let S = load(), day = today(), month = today().slice(0, 7), period = 7, lastToday = today();
+/* ---------- Nube: dentro de claude.ai los datos van a la cuenta, un documento por ítem ---------- */
+const cloud = !!window.claude?.use, LISTS = ['tasks', 'habits', 'dates', 'inbox'];
+let ready = !cloud, root, known = {}, busy = false, flushTimer, downloads;
+const queue = new Map(), flying = new Set(), skipped = new Set(), waiting = new Set();
+const canon = v => JSON.stringify(v, (_, x) => x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a < b ? -1 : 1)) : x);
+const ref = key => root.collection(key.split('/')[0]).doc(key.split('/')[1]);
+
+function flatten(s) {
+  const out = {'meta/hoy': canon(s.today)};
+  for (const l of LISTS) for (const x of s[l]) out[`${l}/${x.id}`] = canon(x);
+  for (const l of ['log', 'diary']) for (const d in s[l]) out[`${l}-${d.slice(0, 4)}/${d}`] = canon(s[l][d]);
+  return out;
+}
+function unflatten(o) {
+  const s = {...fresh(), dates: []};
+  for (const key of Object.keys(o).sort()) {
+    const [col, id] = key.split('/'), v = JSON.parse(o[key]);
+    if (key === 'meta/hoy') s.today = v; else if (LISTS.includes(col)) s[col].push(v); else s[col.split('-')[0]][id] = v;
+  }
+  s.inbox.reverse();
+  return s;
+}
+function push() {
+  if (!ready) return;
+  const cur = flatten(S);
+  for (const k of new Set([...Object.keys(cur), ...Object.keys(known)])) if (cur[k] !== known[k]) queue.set(k, cur[k] ?? null);
+  known = cur;
+  if (!queue.size) return;
+  $('#sync').textContent = 'Guardando…';
+  clearTimeout(flushTimer); flushTimer = setTimeout(flush, 400);
+}
+async function flush() {
+  if (busy) return;
+  busy = true; let fail = false;
+  while (queue.size && !fail) {
+    const batch = [...queue].slice(0, 5);
+    for (const [k] of batch) { queue.delete(k); flying.add(k); }
+    await Promise.all(batch.map(async ([k, v]) => {
+      try { await (v === null ? ref(k).delete() : ref(k).set(JSON.parse(v))); }
+      catch { fail = true; if (!queue.has(k)) queue.set(k, v); }
+      flying.delete(k);
+    }));
+  }
+  busy = false;
+  $('#warn').textContent = fail ? 'No pude guardar los últimos cambios en tu cuenta. Sigo intentando: no cierres esta página.' : '';
+  if (fail) { flushTimer = setTimeout(flush, 5000); return; }
+  $('#sync').textContent = '';
+  // Otro dispositivo tocó lo mismo mientras guardábamos: releer cómo quedó.
+  for (const k of [...skipped]) {
+    skipped.delete(k);
+    try { const d = await ref(k).get(); if (!d.metadata.fromCache) merge({[k]: d.exists ? canon(d.data()) : undefined}); } catch {}
+  }
+}
+// Suma cambios remotos sin pisar lo que todavía se está guardando acá.
+function merge(remote) {
+  let changed = false;
+  for (const [k, v] of Object.entries(remote)) {
+    if (v === known[k]) continue;
+    if (queue.has(k) || flying.has(k)) { skipped.add(k); continue; }
+    if (v === undefined) delete known[k]; else known[k] = v;
+    changed = true;
+  }
+  if (changed) S = unflatten(known);
+  if (changed && ready) redraw();
+}
+// No redibujar mientras se escribe en un campo: se perdería el cursor.
+let stale = false;
+const typing = () => document.activeElement?.matches('#view input, #view textarea');
+function redraw() { if (typing()) stale = true; else render(); }
+
+async function connect() {
+  for (const el of [$('nav'), $('header')]) el.inert = true;
+  const say = t => { if (!ready) $('#view').innerHTML = `<p>${t}</p>`; };
+  const lock = t => { ready = false; $('nav').inert = $('header').inert = true; if ($('#dlg').open) $('#dlg').close(); say(t); };
+  say('Cargando tus datos…');
+  const slow = setTimeout(() => say('Todavía no pude conectarme con tu cuenta. Sigo intentando…'), 10000);
+  const [db, user] = await Promise.all([window.claude.use('db'), window.claude.use('user')]);
+  const id = await user?.id();
+  if (!db || !id) { clearTimeout(slow); return say('Para ver tus datos, abrí esta página con tu sesión de Claude iniciada.'); }
+  window.claude.use('downloads').then(d => downloads = d);
+  root = db.doc(`data/users/${id}/app`);
+  const cols = [...LISTS, 'meta'];
+  for (let y = +FIRST_DAY.slice(0, 4); y <= +today().slice(0, 4) + 1; y++) cols.push(`log-${y}`, `diary-${y}`);
+  cols.forEach(c => waiting.add(c));
+  for (const c of cols) root.collection(c).onSnapshot(snap => {
+    if (snap.metadata.fromCache) return;
+    const remote = Object.fromEntries(Object.keys(known).filter(k => k.startsWith(c + '/')).map(k => [k, undefined]));
+    for (const d of snap.docs) remote[`${c}/${d.id}`] = canon(d.data());
+    merge(remote);
+    if (waiting.delete(c) && !waiting.size) {
+      clearTimeout(slow); S = unflatten(known); ready = true; $('nav').inert = $('header').inert = false; render();
+    }
+  }, () => { clearTimeout(slow); lock('Se cortó la conexión con tu cuenta. Recargá la página para seguir.'); });
+}
+
+let S = cloud ? fresh() : load(), day = today(), month = today().slice(0, 7), period = 7, lastToday = today();
 
 /* ---------- Tareas ---------- */
 const task = id => S.tasks.find(t => t.id === id);
@@ -414,6 +518,10 @@ function entry() { return S.diary[day] ||= {learned: '', memorable: '', scores: 
 function cleanEntry() { const e = S.diary[day]; if (e && !e.learned && !e.memorable && !Object.keys(e.scores).length) delete S.diary[day]; }
 
 /* ---------- Acciones ---------- */
+function ask(text, label, yes) {
+  dialog(`<h2>${esc(text)}</h2>${foot(btn('yes', '', label, 'pri'))}`);
+  ACT.yes = () => { $('#dlg').close(); yes(); commit(); };
+}
 const ACT = {
   close: () => $('#dlg').close(),
   toggle(id) { toggle(task(id)); commit(); },
@@ -423,7 +531,7 @@ const ACT = {
   'swap-drop'(id, v) { task(id).doing = false; $('#dlg').close(); start(task(v)); },
   'new-task': () => taskForm(),
   'edit-task': id => taskForm(id),
-  'del-task'(id) { if (!confirm(`¿Borrar “${task(id).title}”?`)) return; S.tasks = S.tasks.filter(t => t.id !== id); S.today.ids = S.today.ids.filter(x => x !== id); $('#dlg').close(); commit(); },
+  'del-task'(id) { ask(`¿Borrar “${task(id).title}”?`, 'Borrar', () => { S.tasks = S.tasks.filter(t => t.id !== id); S.today.ids = S.today.ids.filter(x => x !== id); }); },
   pick() {
     const p = pending().filter(t => !S.today.ids.includes(t.id));
     dialog(`<h2>¿Qué hacés hoy?</h2>${p.length ? `<p class="small soft">Ordenadas por urgencia: primero vencidas y de hoy, después lo que ya empezaste.</p><ul>${p.map(t =>
@@ -435,7 +543,7 @@ const ACT = {
   unpick(id) { S.today.ids = S.today.ids.filter(x => x !== id); commit(); },
   top(id) { S.today.ids = [id, ...S.today.ids.filter(x => x !== id)]; commit(); },
   sort(id) { const n = S.inbox.find(x => x.id === id); taskForm(null, {title: n.text}, () => { S.inbox = S.inbox.filter(x => x.id !== id); }); },
-  'del-note'(id) { if (!confirm('¿Borrar esta nota?')) return; S.inbox = S.inbox.filter(x => x.id !== id); commit(); },
+  'del-note'(id) { ask('¿Borrar esta nota?', 'Borrar', () => { S.inbox = S.inbox.filter(x => x.id !== id); }); },
   habit(id, v, el) {
     const l = S.log[el.dataset.day] ||= {}, ok = v === '1';
     if (l[id]?.ok === ok) delete l[id]; else l[id] = {ok, why: ''};
@@ -445,12 +553,12 @@ const ACT = {
   'new-habit': () => habitForm(),
   'edit-habit': id => habitForm(id),
   'del-habit'(id) {
-    if (!confirm(`¿Borrar “${S.habits.find(h => h.id === id).name}” y todo su historial?`)) return;
-    S.habits = S.habits.filter(h => h.id !== id);
-    for (const d in S.log) { delete S.log[d][id]; if (!Object.keys(S.log[d]).length) delete S.log[d]; }
-    $('#dlg').close(); commit();
+    ask(`¿Borrar “${S.habits.find(h => h.id === id).name}” y todo su historial?`, 'Borrar', () => {
+      S.habits = S.habits.filter(h => h.id !== id);
+      for (const d in S.log) { delete S.log[d][id]; if (!Object.keys(S.log[d]).length) delete S.log[d]; }
+    });
   },
-  day(_, v) { day = add(day, +v); if (day > today()) day = today(); render(); },
+  day(_, v) { day = add(day, +v); if (day > today()) day = today(); if (day < FIRST_DAY) day = FIRST_DAY; render(); },
   score(k, v) { const s = entry().scores; if (s[k] === +v) delete s[k]; else s[k] = +v; cleanEntry(); commit(); },
   month(_, v) { month = +v ? iso(new Date(+month.slice(0, 4), +month.slice(5) - 1 + +v, 1)).slice(0, 7) : today().slice(0, 7); render(); },
   'open-day'(d) {
@@ -461,19 +569,24 @@ const ACT = {
   'day-task': d => taskForm(null, {date: d}),
   'new-date': (_, d) => dateForm(null, d),
   'edit-date': id => dateForm(id),
-  'del-date'(id) { if (!confirm(`¿Borrar “${S.dates.find(x => x.id === id).name}”?`)) return; S.dates = S.dates.filter(x => x.id !== id); $('#dlg').close(); commit(); },
+  'del-date'(id) { ask(`¿Borrar “${S.dates.find(x => x.id === id).name}”?`, 'Borrar', () => { S.dates = S.dates.filter(x => x.id !== id); }); },
   period(_, v) { period = +v; render(); },
   async copy(_, v) {
     const text = report(+v);
     try { await navigator.clipboard.writeText(text); toast('Resumen copiado. Pegalo donde quieras analizarlo.'); }
     catch { dialog(`<h2>Copiá el resumen</h2><p>El navegador no dejó copiarlo solo. Seleccioná el texto y copialo:</p><textarea readonly rows="12" aria-label="Resumen">${esc(text)}</textarea>${foot('')}`); $('#dlg textarea').select(); }
   },
-  data: () => dialog(`<h2>Tus datos</h2><p>Se guardan solo en este navegador. Exportá un backup para no perderlos o para pasarlos a otro dispositivo.</p>
+  data: () => dialog(`<h2>Tus datos</h2><p>${cloud ? 'Se guardan en tu cuenta de Claude y se sincronizan entre tus dispositivos.' : 'Se guardan solo en este navegador. Exportá un backup para no perderlos o para pasarlos a otro dispositivo.'}</p>
     <div class="foot">${btn('close', '', 'Cerrar')}${btn('import', '', 'Importar backup')}${btn('export', '', 'Exportar backup', 'pri')}</div>`),
-  export() {
+  async export() {
+    const filename = `organizador-backup-${today()}.json`, data = JSON.stringify(S, null, 2);
+    if (cloud) {
+      try { await downloads.save({filename, data}); toast('Backup exportado.'); } catch { toast('No se pudo descargar el backup.'); }
+      return;
+    }
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(S, null, 2)], {type: 'application/json'}));
-    a.download = `organizador-backup-${today()}.json`; a.click();
+    a.href = URL.createObjectURL(new Blob([data], {type: 'application/json'}));
+    a.download = filename; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000);
     toast('Backup exportado.');
   },
@@ -485,9 +598,10 @@ let toastTimer;
 function toast(t) { $('#toast').textContent = t; clearTimeout(toastTimer); toastTimer = setTimeout(() => $('#toast').textContent = '', 3500); }
 function commit() { save(); render(); }
 function render() {
+  if (!ready) return;
+  stale = false;
   rollToday();
-  if (!VIEWS[location.hash.slice(1)]) history.replaceState(null, '', '#hoy');
-  const tab = location.hash.slice(1), a = document.activeElement?.dataset, open = $('#view details')?.open;
+  const tab = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : 'hoy', a = document.activeElement?.dataset, open = $('#view details')?.open;
   $('nav').innerHTML = Object.entries(TABS).map(([k, t]) => `<a href="#${k}" ${k === tab ? 'aria-current="page"' : ''}>${t}</a>`).join('');
   $('#view').innerHTML = VIEWS[tab]();
   if (open && $('#view details')) $('#view details').open = true;
@@ -516,8 +630,7 @@ $('#file').addEventListener('change', async e => {
   const file = e.target.files[0]; e.target.value = ''; if (!file) return;
   let d; try { d = JSON.parse(await file.text()); } catch {}
   if (!valid(d)) return toast('Ese archivo no es un backup válido. No cambié nada.');
-  if (!confirm(`Esto reemplaza TODO lo que hay ahora por el backup (${plural(d.tasks.length, 'tarea')}, ${plural(d.habits.length, 'hábito')}). ¿Seguir?`)) return;
-  S = d; $('#dlg').close(); commit(); toast('Backup importado.');
+  ask(`Esto reemplaza TODO lo que hay ahora por el backup (${plural(d.tasks.length, 'tarea')}, ${plural(d.habits.length, 'hábito')}). ¿Seguir?`, 'Reemplazar', () => { S = d; toast('Backup importado.'); });
 });
 window.addEventListener('hashchange', () => { day = today(); render(); scrollTo(0, 0); });
 // Otra pestaña guardó: tomar sus datos para no pisarlos.
@@ -525,7 +638,9 @@ window.addEventListener('storage', e => { if (e.key === KEY && e.newValue) { S =
 // Si quedó abierta de un día para el otro, pasar al día nuevo.
 const newDay = () => { if (lastToday !== today()) { if (day === lastToday) day = today(); lastToday = today(); render(); } };
 document.addEventListener('visibilitychange', newDay); setInterval(newDay, 30000);
-save(); render();
+document.addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) render(); }));
+document.addEventListener('visibilitychange', () => { if (cloud && queue.size) flush(); });
+if (cloud) connect(); else { save(); render(); }
 </script>
 </body>
 </html>
